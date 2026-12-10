@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { Mode, SessionInput } from "../src/engine";
 import {
   InputError,
   advanceDays,
@@ -13,8 +14,8 @@ import {
   validateSessionInput,
 } from "../src/engine";
 
-const session = { startingCashEuros: 100_000, seed: 7, feeBps: 0 };
-const withFees = { startingCashEuros: 100_000, seed: 7, feeBps: 10 };
+const session: SessionInput = { startingCashEuros: 100_000, seed: 7, feeBps: 0, mode: "standard" };
+const withFees: SessionInput = { startingCashEuros: 100_000, seed: 7, feeBps: 10, mode: "standard" };
 
 function closesLike(sim: ReturnType<typeof createSession>, overrides: Record<string, number> = {}) {
   return { ...sim.pricesCents, ...overrides };
@@ -22,13 +23,13 @@ function closesLike(sim: ReturnType<typeof createSession>, overrides: Record<str
 
 describe("séance", () => {
   it("refuse un capital, une graine ou des frais hors limites", () => {
-    expect(validateSessionInput({ startingCashEuros: 999, seed: 1, feeBps: 0 }).map((error) => error.field)).toContain(
+    expect(validateSessionInput({ startingCashEuros: 999, seed: 1, feeBps: 0, mode: "standard" }).map((error) => error.field)).toContain(
       "startingCashEuros",
     );
-    expect(validateSessionInput({ startingCashEuros: 1000.555, seed: 1, feeBps: 0 })).toHaveLength(1);
-    expect(validateSessionInput({ startingCashEuros: 1000, seed: 0, feeBps: 0 })[0]?.field).toBe("seed");
-    expect(validateSessionInput({ startingCashEuros: 1000, seed: 1, feeBps: 10.5 })[0]?.field).toBe("feeBps");
-    expect(validateSessionInput({ startingCashEuros: 100_000, seed: 2026, feeBps: 10 })).toEqual([]);
+    expect(validateSessionInput({ startingCashEuros: 1000.555, seed: 1, feeBps: 0, mode: "standard" })).toHaveLength(1);
+    expect(validateSessionInput({ startingCashEuros: 1000, seed: 0, feeBps: 0, mode: "standard" })[0]?.field).toBe("seed");
+    expect(validateSessionInput({ startingCashEuros: 1000, seed: 1, feeBps: 10.5, mode: "standard" })[0]?.field).toBe("feeBps");
+    expect(validateSessionInput({ startingCashEuros: 100_000, seed: 2026, feeBps: 10, mode: "standard" })).toEqual([]);
   });
 
   it("part d'un portefeuille cash et d'un indice base 100", () => {
@@ -137,7 +138,7 @@ describe("ordres et comptabilité", () => {
   });
 
   it("garde un ordre limite ouvert si le cash manque le jour où la limite est touchée", () => {
-    let sim = createSession({ startingCashEuros: 1_000, seed: 3, feeBps: 0 });
+    let sim = createSession({ startingCashEuros: 1_000, seed: 3, feeBps: 0, mode: "standard" as Mode });
     sim = placeOrder(sim, { symbol: "TLC", side: "buy", type: "limit", quantity: 200, limitPriceEuros: 10 }).simulation;
     sim = markCloses(sim, closesLike(sim, { TLC: 1_000 }));
     expect(sim.orders[0]?.status).toBe("open");

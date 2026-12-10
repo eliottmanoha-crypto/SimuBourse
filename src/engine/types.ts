@@ -1,3 +1,5 @@
+export type Mode = "free" | "standard" | "room";
+
 export const SESSION_VERSION = 1 as const;
 
 export type Side = "buy" | "sell";
@@ -20,6 +22,7 @@ export interface SessionInput {
   startingCashEuros: number;
   seed: number;
   feeBps: number;
+  mode: Mode;
 }
 
 export interface OrderInput {
@@ -77,6 +80,7 @@ export interface CurvePoint {
 
 export interface Simulation {
   version: typeof SESSION_VERSION;
+  mode: Mode;
   seed: number;
   feeBps: number;
   startingCashCents: number;

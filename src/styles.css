@@ -172,6 +172,15 @@ select.symbol-select { min-width: 200px; }
 .swatch.book { background: var(--accent); }
 .swatch.index { background: var(--gold); }
 
+.badge {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.badge.up { color: var(--up); border-color: var(--up); }
+
 /* Chandeliers japonais */
 .grid-line { stroke: var(--line-soft); stroke-width: 1; }
 .axis-line { stroke: var(--line); stroke-width: 1; }

@@ -2,7 +2,7 @@ import { InputError } from "./errors";
 import { benchmarkBps, equityCents } from "./metrics";
 import { tradeCost, toCents } from "./money";
 import { createRng, nextNormal } from "./rng";
-import type { Order, OrderInput, OrderOutcome, OrderPreview, Simulation, Trade } from "./types";
+import type { Order, OrderInput, OrderOutcome, OrderPreview, SessionInput, Simulation, Trade } from "./types";
 import { SESSION_VERSION } from "./types";
 import { UNIVERSE, instrument, symbols, TRADING_DAYS_PER_YEAR, MAX_PRICE_CENTS, MIN_PRICE_CENTS } from "./universe";
 import { validateAdvanceDays, validateCloses, validateOrderInput, validateSessionInput } from "./validate";
@@ -11,17 +11,14 @@ const sessionInputDefaults = {
   startingCashEuros: 100_000,
   seed: 2026,
   feeBps: 10,
-} as const;
+  mode: "standard" as const,
+};
 
-export function defaultSessionInput(): { startingCashEuros: number; seed: number; feeBps: number } {
+export function defaultSessionInput(): SessionInput {
   return { ...sessionInputDefaults };
 }
 
-export function createSession(input: {
-  startingCashEuros: number;
-  seed: number;
-  feeBps: number;
-}): Simulation {
+export function createSession(input: SessionInput): Simulation {
   const errors = validateSessionInput(input);
   if (errors.length > 0) throw new InputError(errors);
 
@@ -35,6 +32,7 @@ export function createSession(input: {
 
   const sim: Simulation = {
     version: SESSION_VERSION,
+    mode: input.mode,
     seed: input.seed,
     feeBps: input.feeBps,
     startingCashCents,
@@ -178,17 +176,38 @@ export function advanceDays(sim: Simulation, days: number): Simulation {
   return current;
 }
 
-function nextCloses(sim: Simulation): { rngState: number; pricesCents: Record<string, number> } {
+function nextCloses(
+  sim: Simulation,
+  roomImpacts?: Record<string, number>,
+): { rngState: number; pricesCents: Record<string, number> } {
   const rng = { state: sim.rngState };
   const dt = 1 / TRADING_DAYS_PER_YEAR;
   const pricesCents: Record<string, number> = {};
   for (const item of UNIVERSE) {
     const shock = nextNormal(rng);
     const previous = sim.pricesCents[item.symbol];
+    if (roomImpacts && roomImpacts[item.symbol] !== undefined) {
+      const impact = Math.max(-0.05, Math.min(0.05, roomImpacts[item.symbol] / 10_000));
+      pricesCents[item.symbol] = clampPrice(Math.round(previous * (1 + impact)));
+      continue;
+    }
     const growth = Math.exp((item.drift - 0.5 * item.volatility ** 2) * dt + item.volatility * Math.sqrt(dt) * shock);
     pricesCents[item.symbol] = clampPrice(Math.round(previous * growth));
   }
   return { rngState: rng.state, pricesCents };
+}
+
+/** Variante de `advanceDays` pour le mode salle : les impacts agrégés des participants remplacent le hasard. */
+export function advanceRoomDays(sim: Simulation, days: number, roomImpacts: Record<string, number>): Simulation {
+  const errors = validateAdvanceDays(days);
+  if (errors.length > 0) throw new InputError(errors);
+
+  let current = sim;
+  for (let day = 0; day < days; day += 1) {
+    const generated = nextCloses(current, roomImpacts);
+    current = markCloses({ ...current, rngState: generated.rngState }, generated.pricesCents);
+  }
+  return current;
 }
 
 function attemptFill(
@@ -201,7 +220,7 @@ function attemptFill(
 
   if (order.side === "buy") {
     const cashOut = notionalCents + feeCents;
-    if (sim.cashCents < cashOut) {
+    if (sim.mode !== "free" && sim.cashCents < cashOut) {
       return { ok: false, reason: "Cash insuffisant pour cette exécution, frais compris." };
     }
     const positions = sim.positions.map((position) => ({ ...position }));
@@ -217,7 +236,7 @@ function attemptFill(
       ok: true,
       sim: {
         ...sim,
-        cashCents: sim.cashCents - cashOut,
+        cashCents: sim.mode === "free" ? sim.cashCents : sim.cashCents - cashOut,
         positions,
         trades: [...sim.trades, trade],
         nextIds: { ...sim.nextIds, trade: sim.nextIds.trade + 1 },
